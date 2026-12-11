@@ -44,3 +44,12 @@ export interface CreateMissionInput {
   estimatedDuration: number;
   deadline?: string;
 }
+
+export interface MissionXPTransaction {
+  id: string;
+  missionId: string;
+  missionTitle: string;
+  type: "mission_completion";
+  amount: number;
+  createdAt: string;
+}

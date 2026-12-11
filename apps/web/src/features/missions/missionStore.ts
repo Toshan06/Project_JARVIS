@@ -5,10 +5,12 @@ import type {
   Mission,
   CreateMissionInput,
   MissionStatus,
+  MissionXPTransaction,
 } from "./types";
 
 interface MissionState {
   missions: Mission[];
+  xpTransactions: MissionXPTransaction[];
 
   addMission: (data: CreateMissionInput) => void;
 
@@ -78,10 +80,88 @@ const initialMissions: Mission[] = [
   },
 ];
 
+// Centralized mission status transition.
+// XP is awarded only once per mission.
+function applyMissionStatus(
+  state: MissionState,
+  missionId: string,
+  status: MissionStatus
+): MissionState {
+  const mission = state.missions.find(
+    (item) => item.id === missionId
+  );
+
+  if (!mission || mission.status === "cancelled") {
+    return state;
+  }
+
+  if (status === "completed") {
+    const completedAt = mission.completedAt ?? new Date().toISOString();
+
+    const alreadyAwarded = state.xpTransactions.some(
+      (transaction) =>
+        transaction.missionId === missionId &&
+        transaction.type === "mission_completion"
+    );
+
+    const updatedMissions = state.missions.map((item) =>
+      item.id === missionId
+        ? { ...item, status: "completed" as const, completedAt }
+        : item
+    );
+
+    if (alreadyAwarded) {
+      return {
+        ...state,
+        missions: updatedMissions,
+      };
+    }
+
+    const transaction: MissionXPTransaction = {
+      id: `mission-completion-${missionId}`,
+      missionId,
+      missionTitle: mission.title,
+      type: "mission_completion",
+      amount: mission.xpReward,
+      createdAt: completedAt,
+    };
+
+    return {
+      ...state,
+      missions: updatedMissions,
+      xpTransactions: [
+        ...state.xpTransactions,
+        transaction,
+      ],
+    };
+  }
+
+  const updatedMissions = state.missions.map((item) =>
+    item.id === missionId
+      ? {
+          ...item,
+          status,
+          // Reopening clears the current completion timestamp.
+          // The original XP transaction remains untouched.
+          completedAt:
+            status === "cancelled"
+              ? item.completedAt
+              : undefined,
+        }
+      : item
+  );
+
+  return {
+    ...state,
+    missions: updatedMissions,
+  };
+}
+
 export const useMissionStore = create<MissionState>()(
   persist(
     (set) => ({
       missions: initialMissions,
+      xpTransactions: [],
 
       addMission: (data) =>
         set((state) => ({
@@ -98,58 +178,114 @@ export const useMissionStore = create<MissionState>()(
         })),
 
       updateMission: (id, updates) =>
-        set((state) => ({
-          missions: state.missions.map((mission) =>
-            mission.id === id
-              ? { ...mission, ...updates }
-              : mission
-          ),
-        })),
+        set((state) => {
+          const mission = state.missions.find(
+            (item) => item.id === id
+          );
+
+          if (!mission) return state;
+
+          const { status, ...otherUpdates } = updates;
+
+          // Cancelled missions cannot be reactivated.
+          const safeUpdates =
+            mission.status === "cancelled"
+              ? otherUpdates
+              : otherUpdates;
+
+          const nextState: MissionState = {
+            ...state,
+            missions: state.missions.map((item) =>
+              item.id === id
+                ? { ...item, ...safeUpdates }
+                : item
+            ),
+          };
+
+          if (status !== undefined) {
+            return applyMissionStatus(
+              nextState,
+              id,
+              status
+            );
+          }
+
+          return nextState;
+        }),
 
       deleteMission: (id) =>
         set((state) => ({
+          // XP transactions are deliberately preserved.
           missions: state.missions.filter(
             (mission) => mission.id !== id
           ),
         })),
 
       updateStatus: (id, status) =>
-        set((state) => ({
-          missions: state.missions.map((mission) =>
-            mission.id === id
-              ? { ...mission, status }
-              : mission
-          ),
-        })),
+        set((state) =>
+          applyMissionStatus(state, id, status)
+        ),
 
       toggleCompletion: (id) =>
-        set((state) => ({
-          missions: state.missions.map((mission) => {
-            if (mission.id !== id) return mission;
+        set((state) => {
+          const mission = state.missions.find(
+            (item) => item.id === id
+          );
 
-            if (mission.status === "completed") {
-              return {
-                ...mission,
-                status: "planned",
-                completedAt: undefined,
-              };
-            }
+          if (!mission || mission.status === "cancelled") {
+            return state;
+          }
 
-            if (mission.status === "cancelled") {
-              return mission;
-            }
+          const nextStatus: MissionStatus =
+            mission.status === "completed"
+              ? "planned"
+              : "completed";
 
-            return {
-              ...mission,
-              status: "completed",
-              completedAt: new Date().toISOString(),
-            };
-          }),
-        })),
+          return applyMissionStatus(
+            state,
+            id,
+            nextStatus
+          );
+        }),
     }),
     {
       name: "jarvis-missions",
       storage: createJSONStorage(() => localStorage),
+      version: 1,
+
+      // Migrate existing completed missions into the XP ledger.
+      migrate: (persistedState, _version) => {
+        const persisted = persistedState as {
+          missions?: Mission[];
+          xpTransactions?: MissionXPTransaction[];
+        };
+
+        const missions = Array.isArray(persisted?.missions)
+          ? persisted.missions
+          : initialMissions;
+
+        const xpTransactions =
+          Array.isArray(persisted?.xpTransactions)
+            ? persisted.xpTransactions
+            : missions
+                .filter(
+                  (mission) => mission.status === "completed"
+                )
+                .map((mission) => ({
+                  id: `mission-completion-${mission.id}`,
+                  missionId: mission.id,
+                  missionTitle: mission.title,
+                  type: "mission_completion" as const,
+                  amount: mission.xpReward,
+                  createdAt:
+                    mission.completedAt ?? mission.createdAt,
+                }));
+
+        return {
+          missions,
+          xpTransactions,
+        };
+      },
     }
   )
 );
@@ -157,12 +293,12 @@ export const useMissionStore = create<MissionState>()(
 export function getXPReward(
   difficulty: Mission["difficulty"]
 ): number {
-  const rewards = {
+  const rewards: Record<Mission["difficulty"], number> = {
     easy: 10,
     moderate: 25,
     hard: 50,
     son_of_Sparda: 200,
-    heaven_or_hell: 500
+    heaven_or_hell: 500,
   };
 
   return rewards[difficulty];
