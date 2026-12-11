@@ -12,7 +12,7 @@ interface MissionState {
   missions: Mission[];
   xpTransactions: MissionXPTransaction[];
 
-  addMission: (data: CreateMissionInput) => void;
+  addMission: (data: CreateMissionInput) => string;
 
   updateMission: (
     id: string,
@@ -163,19 +163,24 @@ export const useMissionStore = create<MissionState>()(
       missions: initialMissions,
       xpTransactions: [],
 
-      addMission: (data) =>
+      addMission: (data) => {
+        const id = crypto.randomUUID();
+
         set((state) => ({
           missions: [
             ...state.missions,
             {
               ...data,
-              id: crypto.randomUUID(),
+              id,
               status: "planned",
               xpReward: getXPReward(data.difficulty),
               createdAt: new Date().toISOString(),
             },
           ],
-        })),
+        }));
+
+        return id;
+      },
 
       updateMission: (id, updates) =>
         set((state) => {
