@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@plugin "daisyui" {
+  themes: dark --default;
+}
+
+/* JARVIS DESIGN TOKENS */
+
+@theme {
+  --color-jarvis-bg: #080D18;
+  --color-jarvis-surface: #111B2C;
+  --color-jarvis-panel: #162338;
+  --color-jarvis-primary: #38BDF8;
+  --color-jarvis-accent: #6366F1;
+  --color-jarvis-success: #22C55E;
+  --color-jarvis-warning: #F59E0B;
+
+  --font-display: "Inter", sans-serif;
+}
+
+/* GLOBAL STYLES */
+
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--color-jarvis-bg);
+  color: #E2E8F0;
+}
