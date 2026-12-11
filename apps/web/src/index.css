@@ -46,3 +46,19 @@ body {
   background: var(--color-jarvis-bg);
   color: #E2E8F0;
 }
+
+@layer components {
+  .form-input {
+    @apply w-full rounded-lg border border-slate-700
+      bg-[#0B1220] px-3 py-2.5 text-sm text-white
+      outline-none transition;
+  }
+
+  .form-input:focus {
+    @apply border-sky-400;
+  }
+
+  .form-input::placeholder {
+    @apply text-slate-600;
+  }
+}

@@ -52,7 +52,6 @@ export default function Dashboard() {
 
   const totalXP = 760;
   const nextLevelXP = 1000;
-  const progress = (totalXP / nextLevelXP) * 100;
 
   const completedXP = initialMissions
     .filter((mission) => completed.includes(mission.id))
